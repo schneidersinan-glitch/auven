@@ -55,7 +55,12 @@ function setup(){
 }
 function lock(){$("lock").classList.remove("hidden");msg("");setup();}
 function ensureFrame(){if(!frame){frame=document.createElement("iframe");frame.src=APP;frame.title="AUVEN";frame.allow="clipboard-write";document.body.appendChild(frame);}}
-function unlock(){ensureFrame();$("lock").classList.add("hidden");}
+function unlock(){ensureFrame();$("lock").classList.add("hidden");seen();}
+// Neu laden (z. B. Herunterziehen) innerhalb von 2 min nach Nutzung: nicht erneut sperren. sessionStorage gilt nur, solange die App offen ist.
+function seen(){try{sessionStorage.setItem("auvenSeen",String(Date.now()));}catch(e){}}
+function recentlySeen(){try{return Date.now()-(+sessionStorage.getItem("auvenSeen")||0)<RELOCK_MS;}catch(e){return false;}}
+setInterval(()=>{if(frame&&!document.hidden&&$("lock").classList.contains("hidden"))seen();},10000);
+window.addEventListener("pagehide",()=>{if(frame&&$("lock").classList.contains("hidden"))seen();});
 // Alle verschachtelten Frames der App anschreiben (die eigentliche Seite liegt 2 Ebenen tief)
 function postAll(w,m){try{for(let i=0;i<w.frames.length;i++){w.frames[i].postMessage(m,"*");postAll(w.frames[i],m);}}catch(e){}}
 let pinAck=false;
@@ -87,11 +92,12 @@ async function fp(){
 $("fpGo").onclick=fp;
 $("pinGo").onclick=()=>{msg("");forcePin();};
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){hiddenAt=Date.now();return;}
+  if(document.hidden){hiddenAt=Date.now();if(frame&&$("lock").classList.contains("hidden"))seen();return;}
   if(frame&&$("lock").classList.contains("hidden")&&hiddenAt&&Date.now()-hiddenAt>RELOCK_MS){lock();if(cred)fp();}
 });
 setup();
-if(cred&&hasWA)fp();
+if(cred&&recentlySeen())unlock();
+else if(cred&&hasWA)fp();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
 </script>
 </body>
