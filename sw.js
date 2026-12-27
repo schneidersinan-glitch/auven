@@ -1,4 +1,4 @@
-// Minimaler Service Worker, damit Chrome die App installieren kann. Speichert nichts.
+// Service Worker: lädt die Startseite immer frisch (kein Zwischenspeicher), damit Änderungen sofort ankommen.
 self.addEventListener("install",()=>self.skipWaiting());
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
-self.addEventListener("fetch",()=>{});
+self.addEventListener("fetch",e=>{if(e.request.mode==="navigate")e.respondWith(fetch(e.request,{cache:"no-store"}).catch(()=>fetch(e.request)));});
