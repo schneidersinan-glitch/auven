@@ -14,12 +14,85 @@
 <style>
 html,body{margin:0;height:100%;background:#0E0E0F}
 iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}
-#ld{position:fixed;inset:0;display:grid;place-items:center;color:#f4f1ec;font:500 22px Georgia,serif;letter-spacing:.32em}
+#lock{position:fixed;inset:0;z-index:10;background:#0E0E0F;color:#f4f1ec;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:16px/1.4 -apple-system,system-ui,Roboto,sans-serif;text-align:center;padding:24px}
+#lock.hidden{display:none}
+#lock svg{width:64px;height:64px}
+#lock .nm{font:500 26px "Bodoni Moda",Didot,Georgia,serif;letter-spacing:.34em;margin-right:-.34em}
+#lock button{width:240px;padding:14px;border:0;border-radius:12px;font:700 16px -apple-system,system-ui,Roboto,sans-serif;cursor:pointer}
+#lock .main{background:#f4f1ec;color:#0E0E0F}
+#lock .alt{background:none;color:#9a948c;text-decoration:underline;font-weight:400;font-size:14px;padding:6px}
+#lock .msg{min-height:20px;color:#ff8a6a;font-size:14px;max-width:300px}
+#lock .hint{color:#9a948c;font-size:13px;max-width:300px}
 </style>
 </head>
 <body>
-<div id="ld">AUVEN</div>
-<iframe src="https://script.google.com/macros/s/AKfycbzBZk36nd0fiA7THvNrYFQIjNl3KE8XRljfmwGVnPnt1CmSGTF3gbwqdmcihxvC2S68Yw/exec" title="AUVEN" allow="clipboard-write" onload="document.getElementById('ld').remove()"></iframe>
-<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
+<div id="lock">
+  <svg viewBox="10 10 100 98" aria-hidden="true"><path d="M14,104 L60,14 L106,104 L82,104 L53,47.3 L24,104 Z" fill="#f4f1ec"/></svg>
+  <div class="nm">AUVEN</div>
+  <button type="button" class="main" id="fpGo">Mit Fingerabdruck öffnen</button>
+  <button type="button" class="alt" id="pinGo">Mit PIN öffnen</button>
+  <div class="msg" id="msg"></div>
+  <div class="hint" id="hint"></div>
+</div>
+<script>
+// Fingerabdruck-Schloss (WebAuthn, Geräte-Sensor). Die App (iframe) wird erst nach dem Entsperren geladen.
+// Fallback "Mit PIN öffnen" meldet in der App ab, damit dort die PIN abgefragt wird.
+const APP="https://script.google.com/macros/s/AKfycbzBZk36nd0fiA7THvNrYFQIjNl3KE8XRljfmwGVnPnt1CmSGTF3gbwqdmcihxvC2S68Yw/exec";
+const RELOCK_MS=2*60*1000;
+const $=id=>document.getElementById(id);
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+let cred=null;try{cred=localStorage.getItem("auvenCred");}catch(e){}
+let frame=null,hiddenAt=0,busy=false;
+const hasWA=!!(window.PublicKeyCredential&&navigator.credentials);
+
+function msg(t){$("msg").textContent=t||"";}
+function setup(){
+  if(!hasWA){$("fpGo").style.display="none";$("hint").textContent="Dieses Gerät unterstützt keinen Fingerabdruck im Browser.";return;}
+  $("fpGo").textContent=cred?"Mit Fingerabdruck öffnen":"Fingerabdruck einrichten";
+  $("hint").textContent=cred?"":"Einmalig: Fingerabdruck einrichten, danach einmal deine PIN eingeben.";
+}
+function lock(){$("lock").classList.remove("hidden");msg("");setup();}
+function ensureFrame(){if(!frame){frame=document.createElement("iframe");frame.src=APP;frame.title="AUVEN";frame.allow="clipboard-write";document.body.appendChild(frame);}}
+function unlock(){ensureFrame();$("lock").classList.add("hidden");}
+// Alle verschachtelten Frames der App anschreiben (die eigentliche Seite liegt 2 Ebenen tief)
+function postAll(w,m){try{for(let i=0;i<w.frames.length;i++){w.frames[i].postMessage(m,"*");postAll(w.frames[i],m);}}catch(e){}}
+let pinAck=false;
+window.addEventListener("message",e=>{if(e.data==="auven-pin-ok")pinAck=true;});
+// PIN erzwingen: App laden, Abmelde-Befehl schicken, Schloss erst nach Bestätigung der App öffnen
+function forcePin(){pinAck=false;ensureFrame();msg("");$("hint").textContent="PIN-Abfrage wird geladen …";let n=0;
+  const iv=setInterval(()=>{if(pinAck){clearInterval(iv);$("lock").classList.add("hidden");return;}
+    if(++n>60){clearInterval(iv);msg("Keine Verbindung. Bitte nochmal versuchen.");setup();return;}postAll(window,"auven-pin");},500);}
+
+async function fp(){
+  if(busy)return;busy=true;msg("");
+  try{
+    if(!cred){
+      const c=await navigator.credentials.create({publicKey:{
+        challenge:rnd(32),rp:{name:"AUVEN"},
+        user:{id:rnd(16),name:"AUVEN",displayName:"AUVEN"},
+        pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+        authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"discouraged"},
+        timeout:60000,attestation:"none"}});
+      cred=b64(c.rawId);try{localStorage.setItem("auvenCred",cred);}catch(e){}
+      forcePin();  // Erst-Einrichtung: einmal PIN bestätigen
+    }else{
+      await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:"public-key",id:unb64(cred)}],userVerification:"required",timeout:60000}});
+      unlock();
+    }
+  }catch(e){msg(e&&e.name==="NotAllowedError"?"Abgebrochen. Nochmal tippen.":"Fingerabdruck ging nicht: "+(e&&e.message||e));}
+  finally{busy=false;}
+}
+$("fpGo").onclick=fp;
+$("pinGo").onclick=()=>{msg("");forcePin();};
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){hiddenAt=Date.now();return;}
+  if(frame&&$("lock").classList.contains("hidden")&&hiddenAt&&Date.now()-hiddenAt>RELOCK_MS){lock();if(cred)fp();}
+});
+setup();
+if(cred&&hasWA)fp();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
 </body>
 </html>
