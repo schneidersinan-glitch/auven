@@ -38,7 +38,7 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}
 // Fingerabdruck-Schloss (WebAuthn, Geräte-Sensor). Die App (iframe) wird erst nach dem Entsperren geladen.
 // Fallback "Mit PIN öffnen" meldet in der App ab, damit dort die PIN abgefragt wird.
 const APP="https://script.google.com/macros/s/AKfycbzBZk36nd0fiA7THvNrYFQIjNl3KE8XRljfmwGVnPnt1CmSGTF3gbwqdmcihxvC2S68Yw/exec";
-const RELOCK_MS=2*60*1000;
+const RELOCK_MS=5*60*1000;
 const $=id=>document.getElementById(id);
 const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -56,9 +56,9 @@ function setup(){
 function lock(){$("lock").classList.remove("hidden");msg("");setup();}
 function ensureFrame(){if(!frame){frame=document.createElement("iframe");frame.src=APP;frame.title="AUVEN";frame.allow="clipboard-write";document.body.appendChild(frame);}}
 function unlock(){ensureFrame();$("lock").classList.add("hidden");seen();}
-// Neu laden (z. B. Herunterziehen) innerhalb von 2 min nach Nutzung: nicht erneut sperren. sessionStorage gilt nur, solange die App offen ist.
-function seen(){try{sessionStorage.setItem("auvenSeen",String(Date.now()));}catch(e){}}
-function recentlySeen(){try{return Date.now()-(+sessionStorage.getItem("auvenSeen")||0)<RELOCK_MS;}catch(e){return false;}}
+// App innerhalb von 5 min nach Nutzung wieder geöffnet (auch nach Schließen oder Neu laden): nicht erneut sperren.
+function seen(){try{localStorage.setItem("auvenSeen",String(Date.now()));}catch(e){}}
+function recentlySeen(){try{return Date.now()-(+localStorage.getItem("auvenSeen")||0)<RELOCK_MS;}catch(e){return false;}}
 setInterval(()=>{if(frame&&!document.hidden&&$("lock").classList.contains("hidden"))seen();},10000);
 window.addEventListener("pagehide",()=>{if(frame&&$("lock").classList.contains("hidden"))seen();});
 // Alle verschachtelten Frames der App anschreiben (die eigentliche Seite liegt 2 Ebenen tief)
